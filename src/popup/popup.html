@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PicNPic</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="logo" aria-hidden="true"></span>
+    <h1>PicNPic</h1>
+  </header>
+
+  <div class="actions">
+    <button class="act" data-action="popVideo">
+      <span class="t">Pop out the video</span>
+      <span class="s">Native PiP &middot; works in embeds</span>
+      <kbd data-command="pop-video"></kbd>
+    </button>
+
+    <button class="act" data-action="popVideoWithControls">
+      <span class="t">Pop out with controls</span>
+      <span class="s">Speed, skip, seek bar</span>
+    </button>
+
+    <button class="act" data-action="pickElement">
+      <span class="t">Pick any element</span>
+      <span class="s">Click a player, chat, scoreboard&hellip;</span>
+      <kbd data-command="pick-element"></kbd>
+    </button>
+
+    <button class="act subtle" data-action="restore">
+      <span class="t">Send everything back</span>
+      <span class="s">Close the floating window</span>
+    </button>
+  </div>
+
+  <div class="settings">
+    <label class="row">
+      <input type="checkbox" id="autoPip">
+      <span>
+        <b>Auto-PiP on tab switch</b>
+        <i>Pops the playing video out when you leave the tab</i>
+      </span>
+    </label>
+
+    <label class="row">
+      <input type="checkbox" id="controls">
+      <span>
+        <b>Custom controls in the window</b>
+        <i>Speed, &plusmn;10s, seek bar, back-to-tab</i>
+      </span>
+    </label>
+
+    <label class="row">
+      <input type="checkbox" id="allSites">
+      <span>
+        <b>Run on all sites</b>
+        <i>Needed for auto-PiP without opening this menu first</i>
+      </span>
+    </label>
+  </div>
+
+  <footer>
+    <span id="status"></span>
+    <a href="#" id="shortcuts">Change shortcuts</a>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>
