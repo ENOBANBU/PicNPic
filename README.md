@@ -125,6 +125,14 @@ CSS, so I copy all the stylesheets over. That part's uglier than it sounds, beca
 rules of a stylesheet hosted on another domain throws a security error, and you have to catch
 it and re-link the file by URL instead.
 
+Copying the stylesheets isn't quite enough either. Anything inherited (text color, font, line
+height) comes from the element's parents, and those parents don't come with it, so a page of
+black text landed on my black window background and was basically invisible. Now it reads the
+computed styles off the parent before the move and reapplies them, and walks up the tree to
+find whatever background color was actually behind the element so the window matches the page
+instead of defaulting to dark. There's a contrast check at the end that forces white or near
+black if the result still isn't readable.
+
 ### The gesture thing
 
 Chrome won't open a PiP window unless a real click caused it, and by the time my shortcut has

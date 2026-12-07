@@ -48,6 +48,87 @@
     return r.width > 1 && r.height > 1;
   }
 
+  /* --- colour + inherited-style capture -------------------------------- */
+
+  /* Properties that come from ANCESTORS. Moving an element into the PiP window
+     orphans it, so these have to be copied across by hand or the text ends up
+     with the new document's defaults (black on black, wrong font, etc). */
+  const INHERITED = [
+    'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-variant',
+    'font-stretch', 'line-height', 'letter-spacing', 'word-spacing', 'text-align',
+    'text-indent', 'text-transform', 'text-shadow', 'white-space', 'word-break',
+    'overflow-wrap', 'hyphens', 'direction', 'list-style', 'tab-size',
+    'font-feature-settings', 'text-rendering', '-webkit-font-smoothing'
+  ];
+
+  function parseColor(str) {
+    const m = /rgba?\(([^)]+)\)/i.exec(str || '');
+    if (!m) return null;
+    const p = m[1].split(/[,\s/]+/).filter(Boolean).map(Number);
+    if (p.length < 3 || p.slice(0, 3).some(Number.isNaN)) return null;
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+  }
+
+  const toCss = c => `rgb(${Math.round(c.r)}, ${Math.round(c.g)}, ${Math.round(c.b)})`;
+
+  const over = (fg, bg) => ({
+    r: fg.r * fg.a + bg.r * (1 - fg.a),
+    g: fg.g * fg.a + bg.g * (1 - fg.a),
+    b: fg.b * fg.a + bg.b * (1 - fg.a),
+    a: 1
+  });
+
+  function luminance(c) {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  }
+
+  const contrast = (a, b) => {
+    const x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+
+  /** What colour is actually behind this element? Walk up until something is
+      opaque, compositing any translucent layers on the way. */
+  function pageBackground(el) {
+    const layers = [];
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const c = parseColor(getComputedStyle(n).backgroundColor);
+      if (!c || c.a === 0) continue;
+      layers.push(c);
+      if (c.a >= 1) break;
+    }
+    let base = (layers.length && layers[layers.length - 1].a >= 1)
+      ? layers.pop()
+      : { r: 255, g: 255, b: 255, a: 1 };       // the page's own default
+    for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
+    return base;
+  }
+
+  /** Snapshot everything the element is about to lose. Call BEFORE moving it. */
+  function captureContext(el) {
+    const src = el.parentElement || document.body || document.documentElement;
+    const cs = getComputedStyle(src);
+    const inherited = {};
+    for (const prop of INHERITED) {
+      const v = cs.getPropertyValue(prop);
+      if (v) inherited[prop] = v;
+    }
+
+    let bg = pageBackground(el);
+    const fg = parseColor(getComputedStyle(el).color)
+      || parseColor(inherited.color)
+      || { r: 0, g: 0, b: 0, a: 1 };
+
+    // Last resort: if the real background still leaves the text unreadable,
+    // fall back to plain white or near-black, whichever the text can sit on.
+    if (contrast(fg, bg) < 2.5) {
+      bg = luminance(fg) > 0.5 ? { r: 24, g: 24, b: 27, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
+    }
+
+    return { inherited, bg: toCss(bg), dark: luminance(bg) < 0.25 };
+  }
+
   /** Collect videos across the document, descending into open shadow roots. */
   function allVideos(root = document, out = []) {
     for (const v of root.querySelectorAll('video')) out.push(v);
@@ -166,6 +247,11 @@
     #picnpic-shell { position:fixed; inset:0; display:flex; flex-direction:column; background:#000; }
     #picnpic-stage { flex:1 1 auto; min-height:0; display:flex; align-items:center;
       justify-content:center; overflow:auto; position:relative; }
+    /* Text/markup mode: block layout, because flex centring clips the top of
+       anything taller than the window and you can't scroll back up to it. */
+    #picnpic-stage.text { display:block; padding:14px 18px; }
+    #picnpic-stage.text > .picnpic-popped { width:100% !important; box-sizing:border-box !important;
+      max-width:none !important; }
     .picnpic-popped { margin:0 !important; position:static !important; inset:auto !important;
       transform:none !important; max-width:100% !important; z-index:auto !important; float:none !important; }
     .picnpic-fill { width:100% !important; height:100% !important; max-height:100% !important;
@@ -344,6 +430,20 @@
       shell.appendChild(stage);
       pip.document.body.appendChild(shell);
 
+      // Media looks best letterboxed on black. Everything else should keep the
+      // colours and typography it had on the page, so copy them over now while
+      // the element is still sitting in its original ancestors.
+      const isMedia = !!video || ['iframe', 'canvas', 'img', 'svg', 'embed'].includes(el.localName);
+      if (!isMedia) {
+        const ctx = captureContext(el);
+        pip.document.documentElement.style.colorScheme = ctx.dark ? 'dark' : 'light';
+        pip.document.documentElement.style.background = ctx.bg;
+        pip.document.body.style.background = ctx.bg;
+        shell.style.background = ctx.bg;
+        stage.classList.add('text');
+        for (const [prop, val] of Object.entries(ctx.inherited)) stage.style.setProperty(prop, val);
+      }
+
       // Leave a same-size placeholder so the page doesn't reflow.
       const ph = document.createElement('div');
       ph.dataset.picnpic = 'placeholder';
@@ -360,11 +460,8 @@
 
       stage.appendChild(el);
       el.classList.add('picnpic-popped');
-      if (video || el.localName === 'iframe' || el.localName === 'canvas' || el.localName === 'img') {
-        el.classList.add('picnpic-fill');
-      } else {
-        el.style.width = '100%';
-      }
+      if (isMedia) el.classList.add('picnpic-fill');
+      else el.style.width = '100%';
       if (video) video.classList.add('picnpic-fill');
 
       if (video && settings.controls) {
